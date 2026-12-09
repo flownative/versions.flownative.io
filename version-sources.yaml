@@ -1,0 +1,41 @@
+# Docker images whose versions are tracked in projects/beach/channels/*/versions/.
+#
+# The workflow .github/workflows/update-versions.yaml reads the label
+# org.opencontainers.image.version of each image and opens one pull request per
+# source (branch version-updates-<source>) when a version file changes.
+#
+# <source>:
+#   channels: channels whose version files are updated together
+#   files:
+#     <version file name without .txt>: <image reference>
+#
+# Images use their major tag, so that a new major version never arrives
+# unnoticed in a pull request meant for a patch release.
+
+nginx:
+  channels: [stable, beta]
+  files:
+    nginx: harbor.flownative.io/docker/nginx:5
+
+redis:
+  channels: [stable]
+  files:
+    redis: harbor.flownative.io/docker/redis:8
+
+promtail:
+  channels: [stable]
+  files:
+    promtail: harbor.flownative.io/docker/promtail:3
+
+remote-syslog2:
+  channels: [stable]
+  files:
+    remote-syslog2: harbor.flownative.io/docker/remote-syslog2:0
+
+beach-php:
+  channels: [stable, beta]
+  files:
+    beach-php-8_2: harbor.flownative.io/docker/beach-php:8.2
+    beach-php-8_3: harbor.flownative.io/docker/beach-php:8.3
+    beach-php-8_4: harbor.flownative.io/docker/beach-php:8.4
+    beach-php-8_5: harbor.flownative.io/docker/beach-php:8.5

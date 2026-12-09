@@ -1,0 +1,88 @@
+name: Update image versions
+on:
+  # Sent by the image build workflows, with client payload {"source": "<source>"}
+  repository_dispatch:
+    types: [ image-built, beach-php-images-built ]
+  # Catches builds whose dispatch got lost; runs after the nightly image builds
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 'Source from version-sources.yaml (empty: all sources)'
+        required: false
+        default: ''
+
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    outputs:
+      sources: ${{ steps.select.outputs.sources }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select sources
+        id: select
+        env:
+          EVENT_ACTION: ${{ github.event.action }}
+          DISPATCH_SOURCE: ${{ github.event.client_payload.source }}
+          INPUT_SOURCE: ${{ inputs.source }}
+        run: |
+          set -euo pipefail
+          all="$(yq -o=json -I=0 'keys' version-sources.yaml)"
+          case "$EVENT_ACTION" in
+            # Event type docker-beach-php sent before it switched to image-built
+            beach-php-images-built) source="beach-php" ;;
+            *) source="${DISPATCH_SOURCE:-$INPUT_SOURCE}" ;;
+          esac
+          if [ -z "$source" ]; then
+            sources="$all"
+          elif jq -e --arg s "$source" 'index($s) != null' <<<"$all" >/dev/null; then
+            sources="$(jq -cn --arg s "$source" '[$s]')"
+          else
+            echo "::error::Unknown source \"${source}\", see version-sources.yaml"
+            exit 1
+          fi
+          echo "sources=${sources}" >> "$GITHUB_OUTPUT"
+
+  update:
+    needs: sources
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        source: ${{ fromJSON(needs.sources.outputs.sources) }}
+    # One run per source at a time; they share the pull request branch
+    concurrency:
+      group: version-updates-${{ matrix.source }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 'main'
+
+      - name: Update version files
+        id: update
+        env:
+          SOURCE: ${{ matrix.source }}
+        run: |
+          command -v skopeo >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq skopeo; }
+          .github/scripts/update-versions.sh "$SOURCE"
+
+      # Does nothing if no file changed; closes an open pull request whose
+      # changes are already on main.
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          commit-message: ${{ steps.update.outputs.title }}
+          signoff: false
+          # Not version-updates/<source>: a branch version-updates would block it
+          branch: version-updates-${{ matrix.source }}
+          delete-branch: true
+          title: ${{ steps.update.outputs.title }}
+          body: ${{ steps.update.outputs.body }}
+          labels: |
+            automated pr
+          reviewers: |
+            kdambekalns
+            robertlemke
+            kitsunet
